@@ -1,0 +1,93 @@
+<script>
+    // VERİ ENTEGRASYON SİSTEMİ
+    let userData = {
+        username: "",
+        email: "",
+        height: 0,
+        weight: 0,
+        size: "M"
+    };
+
+    // 1. Verileri Kaydetme ve Entegre Etme
+    function saveUserData() {
+        userData.username = document.getElementById('username').value;
+        userData.email = document.getElementById('mail').value;
+        userData.height = document.getElementById('h').value;
+        userData.weight = document.getElementById('w').value;
+
+        // Tarayıcı hafızasına yaz (Entegrasyonun ilk adımı)
+        localStorage.setItem('closet_user', JSON.stringify(userData));
+        console.log("Veriler sisteme entegre edildi:", userData);
+    }
+
+    // 2. Navigasyon ve Veri Akışı
+    function next(current, nextId) {
+        if(current === 'step4') saveUserData(); // Kayıt adımında verileri topla
+        
+        document.getElementById(current).classList.remove('active');
+        document.getElementById(nextId).classList.add('active');
+    }
+
+    async function startCameraFlow() {
+        saveUserData(); // Kamera başlamadan önce fiziksel verileri sisteme işle
+        document.getElementById('step4').classList.remove('active');
+        document.getElementById('camera-layer').style.display = 'block';
+        initAI();
+    }
+
+    // 3. AI ve Kullanıcı Verisi Hibrit Hesaplama
+    function initAI() {
+        const videoElement = document.getElementById('input_video');
+        const canvasElement = document.getElementById('output_canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+
+        const pose = new Pose({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+        });
+
+        pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.5 });
+
+        pose.onResults((results) => {
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+            if (results.poseLandmarks) {
+                drawConnectors(canvasCtx, results.poseLandmarks, POSE_CONNECTIONS, {color: '#6c5ce7', lineWidth: 2});
+
+                // ENTEGRE HESAPLAMA: Kullanıcının girdiği BOY verisini kullanarak 
+                // omuz genişliğini piksellerden CM'ye daha gerçekçi çeviriyoruz.
+                const leftS = results.poseLandmarks[11];
+                const rightS = results.poseLandmarks[12];
+                const pixelDist = Math.abs(leftS.x - rightS.x);
+                
+                // Formül: (Girilen Boy / 4) * Tespit edilen oran (Temsili entegrasyon)
+                const realShoulderCm = (userData.height * pixelDist * 1.5).toFixed(1);
+                
+                document.getElementById('ai-size').innerText = `${realShoulderCm} cm / ${userData.username} İçin Önerilen: ${realShoulderCm > 42 ? 'L' : 'M'}`;
+            }
+            canvasCtx.restore();
+        });
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                canvasElement.width = videoElement.videoWidth;
+                canvasElement.height = videoElement.videoHeight;
+                await pose.send({image: videoElement});
+            },
+            width: 640, height: 480
+        });
+        camera.start();
+    }
+
+    // Sayfa yüklendiğinde eski kullanıcı varsa otomatik doldur (Opsiyonel Entegrasyon)
+    window.onload = () => {
+        const saved = localStorage.getItem('closet_user');
+        if(saved) {
+            const data = JSON.parse(saved);
+            document.getElementById('username').value = data.username;
+            document.getElementById('mail').value = data.email;
+            // Kullanıcıyı direkt 3. veya 4. adıma atlatabiliriz
+        }
+    };
+</script>
